@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>美股宏观广度与顺周期先导雷达仪表盘</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background-color: #f8fafc; color: #0f172a; }
+    .card-shadow { box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04); }
+  </style>
+</head>
+<body class="min-h-screen p-4 md:p-6">
+  <div class="max-w-7xl mx-auto space-y-5">
+
+    <!-- 1. 顶部状态栏 -->
+    <header class="bg-white rounded-xl p-5 border border-slate-200 card-shadow flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2.5 flex-wrap">
+          <span class="bg-slate-900 text-white text-xs font-bold px-2.5 py-1 rounded tracking-wider">DRUCKENMILLER RADAR</span>
+          <h1 class="text-xl md:text-2xl font-extrabold text-slate-900">美股宏观广度与顺周期先导雷达仪表盘</h1>
+        </div>
+        <p class="text-xs text-slate-500 mt-1.5">
+          数据基准：<span id="dataDateLabel" class="font-semibold text-slate-700">加载中...</span>
+          <span class="mx-2">|</span>
+          口径：S&amp;P 500 真实累计腾落线 · 圣路易斯联储 FRED (BAMLH0A0HYM2) · 6个月前高与 20日量比(&ge;1.3x)突破监测
+        </p>
+      </div>
+
+      <div class="flex items-center gap-4 flex-wrap">
+        <div class="bg-slate-50 border border-slate-200 rounded-lg px-4 py-2.5 min-w-[190px]">
+          <div class="text-[11px] text-slate-500 font-medium">宏观顺风综合评分</div>
+          <div class="flex items-baseline gap-1.5 mt-0.5">
+            <span id="tailwindScore" class="text-2xl font-black text-amber-600">--</span>
+            <span class="text-xs text-slate-400">/ 100</span>
+          </div>
+          <div class="w-full bg-slate-200 h-1.5 rounded-full mt-1.5 overflow-hidden">
+            <div id="tailwindBar" class="h-full bg-amber-500 transition-all duration-500" style="width: 45%"></div>
+          </div>
+        </div>
+
+        <div id="regimeBox" class="rounded-lg px-4 py-3 border border-amber-300 bg-amber-50">
+          <div class="text-[11px] text-slate-500">系统自动判定剧本</div>
+          <div id="regimeBadge" class="text-sm font-bold text-amber-800 mt-0.5">● 检测中...</div>
+        </div>
+      </div>
+    </header>
+
+    <!-- 2. 情景推演与模式切换控制条 -->
+    <section class="bg-white rounded-xl p-3.5 border border-slate-200 card-shadow flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="text-xs font-semibold text-slate-500 mr-1">情景推演：</span>
+        <button onclick="applyScenario('live')" id="btn-live" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white">当前实盘数据</button>
+        <button onclick="applyScenario('divergence')" id="btn-divergence" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">2026秋：顶背离与资本保全</button>
+        <button onclick="applyScenario('breakout_bull')" id="btn-breakout_bull" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">路径B翻多：全线放量突破前高</button>
+        <button onclick="applyScenario('credit_crisis')" id="btn-credit_crisis" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">做空预警：信贷破位与顺周期崩塌</button>
+      </div>
+      <div class="text-xs text-slate-500">
+        放量突破前高进度：<span id="breakoutCountBadge" class="font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-800">0 / 5 项触发</span>
+      </div>
+    </section>
+
+    <!-- 3. 双联核心宏观图表区 -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <!-- 左图：SPY vs A-D Line 顶背离监测 -->
+      <div class="bg-white rounded-xl p-5 border border-slate-200 card-shadow">
+        <div class="flex items-start justify-between mb-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">市场内部广度：标普 500 (SPY) vs 累计腾落线 (A-D Line)</h2>
+            <p class="text-xs text-slate-500 mt-0.5">拆穿“少数巨头硬撑指数”假象：指数新高而腾落线走低＝顶背离高危信号</p>
+          </div>
+          <span id="divergenceTag" class="text-xs font-bold px-2.5 py-1 rounded border">--</span>
+        </div>
+        <div class="h-64">
+          <canvas id="breadthChart"></canvas>
+        </div>
+        <div class="mt-3 pt-2.5 border-t border-slate-100 flex justify-between text-xs text-slate-600">
+          <span>站上50日均线成份股占比：<strong id="pctAbove50d" class="text-slate-900">--%</strong></span>
+          <span>等权重相对强弱 (RSP/SPY 20日变化)：<strong id="rspSpyChg" class="text-slate-900">--%</strong></span>
+        </div>
+      </div>
+
+      <!-- 右图：高收益债信用利差 BAMLH0A0HYM2 -->
+      <div class="bg-white rounded-xl p-5 border border-slate-200 card-shadow">
+        <div class="flex items-start justify-between mb-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">信贷市场心电图：美国高收益企业债信用利差 (OAS %)</h2>
+            <p class="text-xs text-slate-500 mt-0.5">FRED: BAMLH0A0HYM2 | &lt;3.0% 信贷宽松 · 3.0%~4.0% 警惕走阔 · &gt;4.5% 危机破位</p>
+          </div>
+          <span id="creditTag" class="text-xs font-bold px-2.5 py-1 rounded border">--</span>
+        </div>
+        <div class="h-64">
+          <canvas id="creditChart"></canvas>
+        </div>
+        <div class="mt-3 pt-2.5 border-t border-slate-100 flex justify-between text-xs text-slate-600">
+          <span>当前最新利差：<strong id="creditLatestVal" class="text-slate-900">--%</strong></span>
+          <span>近 20 交易日变动：<strong id="credit20dChg" class="text-slate-900">-- bps</strong></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 六大先导与跨资产指标矩阵（含 6M 前高与 20D 量比判定） -->
+    <section class="bg-white rounded-xl p-5 border border-slate-200 card-shadow">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">六大先导行业与跨资产突破矩阵（“路径B：右侧翻多认错”核心裁判）</h2>
+          <p class="text-xs text-slate-500 mt-0.5">“重新放量突破前高”量化标准：收盘价突破或贴近过去 6 个月前高（差距 &ge; -0.5%），且当日成交量 &ge; 20日均量的 1.30 倍</p>
+        </div>
+      </div>
+      <div id="indicatorGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </section>
+
+    <!-- 5. 德鲁肯米勒三大应对剧本自动核对清单 -->
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div id="playbookBull" class="bg-white rounded-xl p-4 border-2 border-slate-200 card-shadow">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-emerald-800">🟢 路径 B：突破前高右侧翻多</h3>
+          <span id="pbBullStatus" class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600">未触发</span>
+        </div>
+        <p class="text-xs text-slate-600 mt-2 leading-relaxed">
+          当腾落线率先突破前高、信用利差停止走阔回落，且住房(ITB)、零售(XRT)、运输(IYT)、期铜(HG=F)中至少 3 项放量突破前高时：证伪经济衰退担忧，顺势右侧跟进做多。
+        </p>
+      </div>
+
+      <div id="playbookHold" class="bg-white rounded-xl p-4 border-2 border-slate-200 card-shadow">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-amber-800">🟡 迷雾与顶背离：资本保全模式</h3>
+          <span id="pbHoldStatus" class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600">未触发</span>
+        </div>
+        <p class="text-xs text-slate-600 mt-2 leading-relaxed">
+          当指数维持高位但腾落线顶背离、顺周期板块滞涨跑输、信用利差温和走阔（3.2%–4.2%）时：管住主仓位保留 25%–40% 现金吃利息，偏向 RSP 等权重或医疗/网安独立现金牛。
+        </p>
+      </div>
+
+      <div id="playbookBear" class="bg-white rounded-xl p-4 border-2 border-slate-200 card-shadow">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-rose-800">🔴 重拳防御/做空：信贷与实体双破位</h3>
+          <span id="pbBearStatus" class="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600">未触发</span>
+        </div>
+        <p class="text-xs text-slate-600 mt-2 leading-relaxed">
+          当高收益债信用利差暴力冲破 4.20%–4.50%、铜博士与运输板块破位下行、腾落线全面塌方时：确认实体需求与信贷紧缩共振恶化，严禁左侧接飞刀，耐心等待期权表盘阶段四出清。
+        </p>
+      </div>
+    </section>
+
+    <footer class="text-center text-xs text-slate-400 py-2">
+      美股宏观广度与顺周期先导雷达 · 与《期权微观结构监控仪表盘》配套构成“战略+战术”双屏系统
+    </footer>
+  </div>
+
+  <script>
+    // 内置默认基准数据（若尚未生成 ./data/macro_data.json 时平滑降级展示）
+    const FALLBACK_SNAPSHOT = {
+      date: "2026-12-03 (内置演示基准 · 待GitHub Actions首次同步)",
+      breadth_summary: {
+        is_top_divergence: true,
+        pct_above_50d: 46.8,
+        rsp_spy_20d_chg_pct: -1.35,
+        dates: ["07-01","07-15","08-01","08-14","09-01","09-18","10-05","10-22","11-06","11-20","12-03"],
+        spy_norm: [100, 102.4, 101.8, 104.2, 103.5, 105.1, 107.8, 109.4, 105.2, 107.9, 108.6],
+        ad_norm:  [100, 103.1, 104.5, 107.2, 105.8, 104.9, 104.1, 102.6,  98.4, 100.2,  99.8]
+      },
+      credit_summary: {
+        latest_oas: 3.42,
+        chg_20d_bps: 28,
+        dates: ["07-01","07-15","08-01","08-14","09-01","09-18","10-05","10-22","11-06","11-20","12-03"],
+        oas_series: [3.05, 2.98, 3.12, 3.04, 3.09, 3.18, 3.14, 3.22, 3.48, 3.39, 3.42]
+      },
+      indicators: [
+        { key: "ad_line", name: "市场累计腾落线 (A-D Line)", ticker: "S&P500 ADD", close: 99.8, unit: "指数化", pct_to_6m_high: -6.90, vol_ratio_20d: 1.05, chg_20d_pct: -2.7, desc: "8月中旬见顶后未随标普创出新高，内部广度偏薄" },
+        { key: "credit", name: "高收益债信用利差", ticker: "BAMLH0A0HYM2", close: 3.42, unit: "%", pct_to_6m_high: -4.40, vol_ratio_20d: 1.00, chg_20d_pct: 8.9, desc: "自年内低点温和走阔 +28bps，信贷市场亮起防御黄灯" },
+        { key: "housing", name: "美国住宅建筑商先导 ETF", ticker: "ITB", close: 108.4, unit: "$", pct_to_6m_high: -11.2, vol_ratio_20d: 0.92, chg_20d_pct: -4.1, desc: "受美联储加息预期压制按揭利率，尚处前高下方震荡" },
+        { key: "retail", name: "标普零售消费等权重 ETF", ticker: "XRT", close: 78.6, unit: "$", pct_to_6m_high: -5.3, vol_ratio_20d: 1.08, chg_20d_pct: -1.2, desc: "普通家庭真实消费温和，尚未出现放量向上突破" },
+        { key: "transports", name: "道琼斯卡车与运输 ETF", ticker: "IYT", close: 69.2, unit: "$", pct_to_6m_high: -4.8, vol_ratio_20d: 0.96, chg_20d_pct: -0.9, desc: "商超与制造业补库谨慎，货运订单维持平台整理" },
+        { key: "copper", name: "铜博士期货主力 / 铜ETF", ticker: "HG=F / CPER", close: 4.12, unit: "$/lb", pct_to_6m_high: -12.6, vol_ratio_20d: 1.24, chg_20d_pct: -5.8, desc: "工业金属动能回落，反映市场警惕 2027H2 需求放缓" }
+      ]
+    };
+
+    const PRESET_SCENARIOS = {
+      divergence: FALLBACK_SNAPSHOT,
+      breakout_bull: {
+        date: "情景推演：路径B 顺周期与广度全线放量突破前高",
+        breadth_summary: {
+          is_top_divergence: false,
+          pct_above_50d: 74.5,
+          rsp_spy_20d_chg_pct: 2.85,
+          dates: ["M-5","M-4","M-3","M-2","M-1","Now"],
+          spy_norm: [100, 101.5, 103.0, 104.2, 106.8, 109.5],
+          ad_norm:  [100, 102.0, 104.8, 106.9, 109.4, 113.2]
+        },
+        credit_summary: {
+          latest_oas: 2.86,
+          chg_20d_bps: -34,
+          dates: ["M-5","M-4","M-3","M-2","M-1","Now"],
+          oas_series: [3.42, 3.35, 3.20, 3.08, 2.95, 2.86]
+        },
+        indicators: [
+          { key: "ad_line", name: "市场累计腾落线 (A-D Line)", ticker: "S&P500 ADD", close: 113.2, unit: "指数化", pct_to_6m_high: 0.8, vol_ratio_20d: 1.42, chg_20d_pct: 6.1, desc: "率先突破前高！逾 74% 股票站上 50日线，广度全面回血" },
+          { key: "credit", name: "高收益债信用利差", ticker: "BAMLH0A0HYM2", close: 2.86, unit: "%", pct_to_6m_high: -16.0, vol_ratio_20d: 1.00, chg_20d_pct: -10.6, desc: "利差重新收窄至 3.0% 安全区下方，企业再融资顺畅" },
+          { key: "housing", name: "美国住宅建筑商先导 ETF", ticker: "ITB", close: 124.5, unit: "$", pct_to_6m_high: 1.2, vol_ratio_20d: 1.58, chg_20d_pct: 9.4, desc: "放量突破6个月前高！按揭压力缓解激活地产先导需求" },
+          { key: "retail", name: "标普零售消费等权重 ETF", ticker: "XRT", close: 84.8, unit: "$", pct_to_6m_high: 0.6, vol_ratio_20d: 1.46, chg_20d_pct: 7.2, desc: "放量突破前高！终端居民消费力超预期扩张" },
+          { key: "transports", name: "道琼斯卡车与运输 ETF", ticker: "IYT", close: 74.1, unit: "$", pct_to_6m_high: 0.9, vol_ratio_20d: 1.39, chg_20d_pct: 6.5, desc: "放量突破前高！制造业与零售商同步开启主动补库存" },
+          { key: "copper", name: "铜博士期货主力 / 铜ETF", ticker: "HG=F / CPER", close: 4.78, unit: "$/lb", pct_to_6m_high: 1.5, vol_ratio_20d: 1.65, chg_20d_pct: 11.2, desc: "铜博士巨量突破前高！全球工业与电网订单共振向上" }
+        ]
+      },
+      credit_crisis: {
+        date: "情景推演：重拳防御/做空预警（信贷破位 + 顺周期塌方）",
+        breadth_summary: {
+          is_top_divergence: true,
+          pct_above_50d: 18.2,
+          rsp_spy_20d_chg_pct: -3.90,
+          dates: ["M-5","M-4","M-3","M-2","M-1","Now"],
+          spy_norm: [100, 102.0, 100.5, 97.4, 93.8, 89.2],
+          ad_norm:  [100,  98.5,  94.2, 88.6, 83.1, 77.5]
+        },
+        credit_summary: {
+          latest_oas: 4.85,
+          chg_20d_bps: 135,
+          dates: ["M-5","M-4","M-3","M-2","M-1","Now"],
+          oas_series: [3.25, 3.45, 3.78, 4.12, 4.48, 4.85]
+        },
+        indicators: [
+          { key: "ad_line", name: "市场累计腾落线 (A-D Line)", ticker: "S&P500 ADD", close: 77.5, unit: "指数化", pct_to_6m_high: -22.5, vol_ratio_20d: 1.75, chg_20d_pct: -12.4, desc: "全市场泥沙俱下，不足两成股票守住中期均线" },
+          { key: "credit", name: "高收益债信用利差", ticker: "BAMLH0A0HYM2", close: 4.85, unit: "%", pct_to_6m_high: 0.0, vol_ratio_20d: 1.00, chg_20d_pct: 38.5, desc: "暴力冲破 4.5% 警戒红线！垃圾债违约担忧急剧升温" },
+          { key: "housing", name: "美国住宅建筑商先导 ETF", ticker: "ITB", close: 88.2, unit: "$", pct_to_6m_high: -26.4, vol_ratio_20d: 1.62, chg_20d_pct: -14.8, desc: "放量破位下行，高利率实质性冻结地产开工" },
+          { key: "retail", name: "标普零售消费等权重 ETF", ticker: "XRT", close: 64.5, unit: "$", pct_to_6m_high: -21.8, vol_ratio_20d: 1.48, chg_20d_pct: -13.2, desc: "可选消费显著萎缩，零售库存积压" },
+          { key: "transports", name: "道琼斯卡车与运输 ETF", ticker: "IYT", close: 56.8, unit: "$", pct_to_6m_high: -19.5, vol_ratio_20d: 1.52, chg_20d_pct: -11.9, desc: "货运量骤降确认实体经济进入主动去库存衰退" },
+          { key: "copper", name: "铜博士期货主力 / 铜ETF", ticker: "HG=F / CPER", close: 3.55, unit: "$/lb", pct_to_6m_high: -24.8, vol_ratio_20d: 1.80, chg_20d_pct: -15.4, desc: "铜博士破位领跌，全球工业总需求急速降温" }
+        ]
+      }
+    };
+
+    let liveDataCache = FALLBACK_SNAPSHOT;
+    let breadthChartInstance = null;
+    let creditChartInstance = null;
+
+    function evaluateBreakout(item) {
+      if (item.key === "credit") {
+        if (item.close <= 3.05) return { tag: "信贷宽松顺风", cls: "bg-emerald-50 text-emerald-700 border-emerald-300", isBullBreakout: true };
+        if (item.close >= 4.20) return { tag: "利差破位走阔", cls: "bg-rose-50 text-rose-700 border-rose-300", isBullBreakout: false };
+        return { tag: "温和走阔观察", cls: "bg-amber-50 text-amber-700 border-amber-300", isBullBreakout: false };
+      }
+      const nearOrAboveHigh = item.pct_to_6m_high >= -0.5;
+      const highVol = item.vol_ratio_20d >= 1.30;
+      if (nearOrAboveHigh && highVol) {
+        return { tag: "🚀 放量突破前高", cls: "bg-emerald-600 text-white border-emerald-600", isBullBreakout: true };
+      }
+      if (nearOrAboveHigh && !highVol) {
+        return { tag: "接近/缩量突破(待放量)", cls: "bg-emerald-50 text-emerald-700 border-emerald-300", isBullBreakout: false };
+      }
+      if (item.pct_to_6m_high <= -15.0) {
+        return { tag: "深幅回撤/破位", cls: "bg-rose-50 text-rose-700 border-rose-300", isBullBreakout: false };
+      }
+      return { tag: "前高下方震荡", cls: "bg-slate-100 text-slate-600 border-slate-300", isBullBreakout: false };
+    }
+
+    function computeMacroScore(data) {
+      let score = 50;
+      const b = data.breadth_summary;
+      const c = data.credit_summary;
+      if (!b.is_top_divergence) score += 12; else score -= 12;
+      score += Math.max(-12, Math.min(12, (b.pct_above_50d - 50) * 0.45));
+      if (c.latest_oas < 3.0) score += 12;
+      else if (c.latest_oas > 4.2) score -= 22;
+      else score -= (c.latest_oas - 3.0) * 10;
+
+      let breakoutCount = 0;
+      data.indicators.forEach(item => {
+        if (item.key === "credit") return;
+        const st = evaluateBreakout(item);
+        if (st.isBullBreakout) { breakoutCount++; score += 6; }
+        else if (item.pct_to_6m_high < -12) { score -= 4; }
+      });
+      return { score: Math.round(Math.max(0, Math.min(100, score))), breakoutCount };
+    }
+
+    function renderDashboard(data) {
+      document.getElementById("dataDateLabel").textContent = data.date;
+      const { score, breakoutCount } = computeMacroScore(data);
+      const scoreEl = document.getElementById("tailwindScore");
+      const barEl = document.getElementById("tailwindBar");
+      scoreEl.textContent = score;
+      barEl.style.width = `${score}%`;
+
+      document.getElementById("breakoutCountBadge").textContent = `${breakoutCount} / 5 项放量突破`;
+
+      const regimeBox = document.getElementById("regimeBox");
+      const regimeBadge = document.getElementById("regimeBadge");
+      const pbBull = document.getElementById("playbookBull");
+      const pbHold = document.getElementById("playbookHold");
+      const pbBear = document.getElementById("playbookBear");
+      [pbBull, pbHold, pbBear].forEach(el => el.className = "bg-white rounded-xl p-4 border-2 border-slate-200 card-shadow opacity-75");
+      ["pbBullStatus","pbHoldStatus","pbBearStatus"].forEach(id => {
+        const s = document.getElementById(id);
+        s.textContent = "观察中";
+        s.className = "text-[11px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-500";
+      });
+
+      if (score >= 68 && breakoutCount >= 3 && data.credit_summary.latest_oas <= 3.5) {
+        scoreEl.className = "text-2xl font-black text-emerald-600";
+        barEl.className = "h-full bg-emerald-500 transition-all duration-500";
+        regimeBox.className = "rounded-lg px-4 py-3 border border-emerald-300 bg-emerald-50";
+        regimeBadge.className = "text-sm font-bold text-emerald-800 mt-0.5";
+        regimeBadge.textContent = "● 路径B触发：广度与顺周期共振翻多";
+        pbBull.className = "bg-emerald-50/40 rounded-xl p-4 border-2 border-emerald-500 card-shadow";
+        document.getElementById("pbBullStatus").textContent = "当前激活";
+        document.getElementById("pbBullStatus").className = "text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-600 text-white";
+      } else if (data.credit_summary.latest_oas >= 4.2 || score <= 30) {
+        scoreEl.className = "text-2xl font-black text-rose-600";
+        barEl.className = "h-full bg-rose-600 transition-all duration-500";
+        regimeBox.className = "rounded-lg px-4 py-3 border border-rose-300 bg-rose-50";
+        regimeBadge.className = "text-sm font-bold text-rose-800 mt-0.5";
+        regimeBadge.textContent = "● 信贷与实体双破位：全面防御/禁接飞刀";
+        pbBear.className = "bg-rose-50/40 rounded-xl p-4 border-2 border-rose-500 card-shadow";
+        document.getElementById("pbBearStatus").textContent = "当前激活";
+        document.getElementById("pbBearStatus").className = "text-[11px] font-bold px-2 py-0.5 rounded bg-rose-600 text-white";
+      } else {
+        scoreEl.className = "text-2xl font-black text-amber-600";
+        barEl.className = "h-full bg-amber-500 transition-all duration-500";
+        regimeBox.className = "rounded-lg px-4 py-3 border border-amber-300 bg-amber-50";
+        regimeBadge.className = "text-sm font-bold text-amber-800 mt-0.5";
+        regimeBadge.textContent = "● 分化迷雾期：资本保全与精选独立现金牛";
+        pbHold.className = "bg-amber-50/40 rounded-xl p-4 border-2 border-amber-500 card-shadow";
+        document.getElementById("pbHoldStatus").textContent = "当前激活";
+        document.getElementById("pbHoldStatus").className = "text-[11px] font-bold px-2 py-0.5 rounded bg-amber-500 text-white";
+      }
+
+      // 更新顶部双图附属标签
+      const divTag = document.getElementById("divergenceTag");
+      if (data.breadth_summary.is_top_divergence) {
+        divTag.textContent = "⚠️ 顶背离预警";
+        divTag.className = "text-xs font-bold px-2.5 py-1 rounded border bg-rose-50 text-rose-700 border-rose-300";
+      } else {
+        divTag.textContent = "✓ 广度健康同频";
+        divTag.className = "text-xs font-bold px-2.5 py-1 rounded border bg-emerald-50 text-emerald-700 border-emerald-300";
+      }
+      document.getElementById("pctAbove50d").textContent = `${data.breadth_summary.pct_above_50d.toFixed(1)}%`;
+      const rspChg = data.breadth_summary.rsp_spy_20d_chg_pct;
+      document.getElementById("rspSpyChg").textContent = `${rspChg >= 0 ? '+' : ''}${rspChg.toFixed(2)}% (${rspChg >= 0 ? '等权重占优' : '巨头抱团'})`;
+
+      const oas = data.credit_summary.latest_oas;
+      const cTag = document.getElementById("creditTag");
+      if (oas < 3.05) {
+        cTag.textContent = "信贷充裕 (<3.05%)";
+        cTag.className = "text-xs font-bold px-2.5 py-1 rounded border bg-emerald-50 text-emerald-700 border-emerald-300";
+      } else if (oas >= 4.20) {
+        cTag.textContent = "紧缩破位 (>4.20%)";
+        cTag.className = "text-xs font-bold px-2.5 py-1 rounded border bg-rose-50 text-rose-700 border-rose-300";
+      } else {
+        cTag.textContent = "利差温和走阔";
+        cTag.className = "text-xs font-bold px-2.5 py-1 rounded border bg-amber-50 text-amber-700 border-amber-300";
+      }
+      document.getElementById("creditLatestVal").textContent = `${oas.toFixed(2)}%`;
+      const bps = data.credit_summary.chg_20d_bps;
+      document.getElementById("credit20dChg").textContent = `${bps >= 0 ? '+' : ''}${bps} bps`;
+
+      // 渲染六宫格卡片
+      const grid = document.getElementById("indicatorGrid");
+      grid.innerHTML = "";
+      data.indicators.forEach(item => {
+        const st = evaluateBreakout(item);
+        const volHighlight = item.vol_ratio_20d >= 1.30 ? "text-emerald-700 font-extrabold" : "text-slate-800 font-semibold";
+        const distText = item.key === "credit"
+          ? `距危险阈值(4.2%): ${(item.close - 4.20).toFixed(2)}%`
+          : `距6个月前高: ${item.pct_to_6m_high >= 0 ? '+' : ''}${item.pct_to_6m_high.toFixed(1)}%`;
+
+        const card = document.createElement("div");
+        card.className = "rounded-xl border border-slate-200 p-4 bg-slate-50/50 flex flex-col justify-between gap-2.5";
+        card.innerHTML = `
+          <div>
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="text-xs font-bold text-slate-400 tracking-wide">${item.ticker}</div>
+                <div class="text-sm font-bold text-slate-900 mt-0.5">${item.name}</div>
+              </div>
+              <span class="text-[11px] font-bold px-2 py-0.5 rounded border whitespace-nowrap ${st.cls}">${st.tag}</span>
+            </div>
+            <div class="mt-3 flex items-baseline justify-between">
+              <div>
+                <span class="text-2xl font-black text-slate-900">${item.close}</span>
+                <span class="text-xs text-slate-500 ml-1">${item.unit}</span>
+              </div>
+              <div class="text-xs ${item.chg_20d_pct >= 0 ? 'text-emerald-600' : 'text-rose-600'} font-semibold">
+                20日: ${item.chg_20d_pct >= 0 ? '+' : ''}${item.chg_20d_pct.toFixed(1)}%
+              </div>
+            </div>
+          </div>
+          <div class="pt-2.5 border-t border-slate-200/80 space-y-1.5 text-xs">
+            <div class="flex justify-between text-slate-600">
+              <span>${distText}</span>
+              <span>20日量比: <strong class="${volHighlight}">${item.vol_ratio_20d.toFixed(2)}x</strong></span>
+            </div>
+            <p class="text-[11px] text-slate-500 leading-snug">${item.desc}</p>
+          </div>
+        `;
+        grid.appendChild(card);
+      });
+
+      renderCharts(data);
+    }
+
+    function renderCharts(data) {
+      const ctx1 = document.getElementById("breadthChart").getContext("2d");
+      if (breadthChartInstance) breadthChartInstance.destroy();
+      breadthChartInstance = new Chart(ctx1, {
+        type: "line",
+        data: {
+          labels: data.breadth_summary.dates,
+          datasets: [
+            {
+              label: "标普500 (SPY 归一化=100)",
+              data: data.breadth_summary.spy_norm,
+              borderColor: "#0f172a",
+              backgroundColor: "rgba(15,23,42,0.06)",
+              borderWidth: 2.5,
+              tension: 0.3,
+              pointRadius: 2
+            },
+            {
+              label: "累计腾落线 (A-D Line 归一化=100)",
+              data: data.breadth_summary.ad_norm,
+              borderColor: "#2563eb",
+              borderDash: [5, 4],
+              borderWidth: 2.5,
+              tension: 0.3,
+              pointRadius: 2
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } },
+          scales: { y: { grid: { color: "#f1f5f9" } }, x: { grid: { display: false } } }
+        }
+      });
+
+      const ctx2 = document.getElementById("creditChart").getContext("2d");
+      if (creditChartInstance) creditChartInstance.destroy();
+      creditChartInstance = new Chart(ctx2, {
+        type: "line",
+        data: {
+          labels: data.credit_summary.dates,
+          datasets: [
+            {
+              label: "高收益债利差 OAS (%)",
+              data: data.credit_summary.oas_series,
+              borderColor: "#dc2626",
+              backgroundColor: "rgba(220,38,38,0.08)",
+              fill: true,
+              borderWidth: 2.5,
+              tension: 0.3,
+              pointRadius: 2
+            },
+            {
+              label: "4.20% 危险破位红线",
+              data: data.credit_summary.dates.map(() => 4.20),
+              borderColor: "#991b1b",
+              borderDash: [4, 4],
+              borderWidth: 1.5,
+              pointRadius: 0
+            },
+            {
+              label: "3.00% 宽松安全线",
+              data: data.credit_summary.dates.map(() => 3.00),
+              borderColor: "#16a34a",
+              borderDash: [4, 4],
+              borderWidth: 1.5,
+              pointRadius: 0
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } },
+          scales: { y: { suggestedMin: 2.5, suggestedMax: 5.0, grid: { color: "#f1f5f9" } }, x: { grid: { display: false } } }
+        }
+      });
+    }
+
+    function applyScenario(key) {
+      ["live","divergence","breakout_bull","credit_crisis"].forEach(k => {
+        const btn = document.getElementById(`btn-${k}`);
+        btn.className = (k === key)
+          ? "px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white"
+          : "px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200";
+      });
+      if (key === "live") renderDashboard(liveDataCache);
+      else renderDashboard(PRESET_SCENARIOS[key]);
+    }
+
+    async function init() {
+      try {
+        const resp = await fetch(`./data/macro_data.json?t=${Date.now()}`);
+        if (resp.ok) {
+          liveDataCache = await resp.json();
+        }
+      } catch (e) {
+        console.info("未检测到本地 ./data/macro_data.json，已平滑降级使用内置基准数据。");
+      }
+      renderDashboard(liveDataCache);
+    }
+
+    init();
+  </script>
+</body>
+</html>
