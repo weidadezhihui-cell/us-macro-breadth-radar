@@ -68,7 +68,7 @@
         <div class="flex items-start justify-between mb-3">
           <div>
             <h2 class="text-base font-bold text-slate-900">市场内部广度：标普 500 (SPY) vs 累计腾落线 (A-D Line)</h2>
-            <p class="text-xs text-slate-500 mt-0.5">拆穿“少数巨头硬撑指数”假象：指数新高而腾落线走低＝顶背离高危信号</p>
+            <p class="text-xs text-slate-500 mt-0.5">拆穿“少数巨头硬撑指数”假象：指数新高而腾落线走低＝顶背离高危信号（左轴 SPY 归一化 · 右轴腾落线累计净涨家数原始值）</p>
           </div>
           <span id="divergenceTag" class="text-xs font-bold px-2.5 py-1 rounded border">--</span>
         </div>
@@ -105,7 +105,7 @@
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
         <div>
           <h2 class="text-base font-bold text-slate-900">六大先导行业与跨资产突破矩阵（“路径B：右侧翻多认错”核心裁判）</h2>
-          <p class="text-xs text-slate-500 mt-0.5">“重新放量突破前高”量化标准：收盘价突破或贴近过去 6 个月前高（差距 &ge; -0.5%），且当日成交量 &ge; 20日均量的 1.30 倍</p>
+          <p class="text-xs text-slate-500 mt-0.5">“重新放量突破前高”量化标准：收盘价突破或贴近过去 6 个月前高（差距 &ge; -0.5%），且当日成交量 &ge; 20日均量的 1.30 倍；腾落线无成交量概念，改以“6个月高低区间占比”衡量回撤（0% = 正处区间高点，-100% = 已跌至区间低点）</p>
         </div>
       </div>
       <div id="indicatorGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
@@ -157,9 +157,12 @@
         is_top_divergence: true,
         pct_above_50d: 46.8,
         rsp_spy_20d_chg_pct: -1.35,
+        constituent_count: 503,
+        ad_6m_drawdown_pct_of_range: -46.9,
+        ad_6m_range_position_pct: 53.1,
         dates: ["07-01","07-15","08-01","08-14","09-01","09-18","10-05","10-22","11-06","11-20","12-03"],
         spy_norm: [100, 102.4, 101.8, 104.2, 103.5, 105.1, 107.8, 109.4, 105.2, 107.9, 108.6],
-        ad_norm:  [100, 103.1, 104.5, 107.2, 105.8, 104.9, 104.1, 102.6,  98.4, 100.2,  99.8]
+        ad_raw:   [  0,   310,   520,   980,   860,   900,   820,   700,   430,   560,   520]
       },
       credit_summary: {
         latest_oas: 3.42,
@@ -168,7 +171,7 @@
         oas_series: [3.05, 2.98, 3.12, 3.04, 3.09, 3.18, 3.14, 3.22, 3.48, 3.39, 3.42]
       },
       indicators: [
-        { key: "ad_line", name: "市场累计腾落线 (A-D Line)", ticker: "S&P500 ADD", close: 99.8, unit: "指数化", pct_to_6m_high: -6.90, vol_ratio_20d: 1.05, chg_20d_pct: -2.7, desc: "8月中旬见顶后未随标普创出新高，内部广度偏薄" },
+        { key: "ad_line", name: "市场累计腾落线 (A-D Line)", ticker: "S&P500 ADD", close: 520, unit: "累计净涨家数 / 503 只", pct_to_6m_high: -46.9, range_position_pct: 53.1, vol_ratio_20d: 1.00, chg_20d_pct: -4.1, desc: "8月中旬见顶后未随标普创出新高，仅处 6 个月区间 53% 分位，内部广度偏薄" },
         { key: "credit", name: "高收益债信用利差", ticker: "BAMLH0A0HYM2", close: 3.42, unit: "%", pct_to_6m_high: -4.40, vol_ratio_20d: 1.00, chg_20d_pct: 8.9, desc: "自年内低点温和走阔 +28bps，信贷市场亮起防御黄灯" },
         { key: "housing", name: "美国住宅建筑商先导 ETF", ticker: "ITB", close: 108.4, unit: "$", pct_to_6m_high: -11.2, vol_ratio_20d: 0.92, chg_20d_pct: -4.1, desc: "受美联储加息预期压制按揭利率，尚处前高下方震荡" },
         { key: "retail", name: "标普零售消费等权重 ETF", ticker: "XRT", close: 78.6, unit: "$", pct_to_6m_high: -5.3, vol_ratio_20d: 1.08, chg_20d_pct: -1.2, desc: "普通家庭真实消费温和，尚未出现放量向上突破" },
@@ -185,9 +188,12 @@
           is_top_divergence: false,
           pct_above_50d: 74.5,
           rsp_spy_20d_chg_pct: 2.85,
+          constituent_count: 503,
+          ad_6m_drawdown_pct_of_range: 0.0,
+          ad_6m_range_position_pct: 100.0,
           dates: ["M-5","M-4","M-3","M-2","M-1","Now"],
           spy_norm: [100, 101.5, 103.0, 104.2, 106.8, 109.5],
-          ad_norm:  [100, 102.0, 104.8, 106.9, 109.4, 113.2]
+          ad_raw:   [  0,   260,   540,   820,  1120,  1480]
         },
         credit_summary: {
           latest_oas: 2.86,
@@ -196,7 +202,7 @@
           oas_series: [3.42, 3.35, 3.20, 3.08, 2.95, 2.86]
         },
         indicators: [
-          { key: "ad_line", name: "市场累计腾落线 (A-D Line)", ticker: "S&P500 ADD", close: 113.2, unit: "指数化", pct_to_6m_high: 0.8, vol_ratio_20d: 1.42, chg_20d_pct: 6.1, desc: "率先突破前高！逾 74% 股票站上 50日线，广度全面回血" },
+          { key: "ad_line", name: "市场累计腾落线 (A-D Line)", ticker: "S&P500 ADD", close: 1480, unit: "累计净涨家数 / 503 只", pct_to_6m_high: 0.0, range_position_pct: 100.0, vol_ratio_20d: 1.00, chg_20d_pct: 24.3, desc: "率先突破前高创6个月新高！逾 74% 股票站上 50日线，广度全面回血" },
           { key: "credit", name: "高收益债信用利差", ticker: "BAMLH0A0HYM2", close: 2.86, unit: "%", pct_to_6m_high: -16.0, vol_ratio_20d: 1.00, chg_20d_pct: -10.6, desc: "利差重新收窄至 3.0% 安全区下方，企业再融资顺畅" },
           { key: "housing", name: "美国住宅建筑商先导 ETF", ticker: "ITB", close: 124.5, unit: "$", pct_to_6m_high: 1.2, vol_ratio_20d: 1.58, chg_20d_pct: 9.4, desc: "放量突破6个月前高！按揭压力缓解激活地产先导需求" },
           { key: "retail", name: "标普零售消费等权重 ETF", ticker: "XRT", close: 84.8, unit: "$", pct_to_6m_high: 0.6, vol_ratio_20d: 1.46, chg_20d_pct: 7.2, desc: "放量突破前高！终端居民消费力超预期扩张" },
@@ -210,9 +216,12 @@
           is_top_divergence: true,
           pct_above_50d: 18.2,
           rsp_spy_20d_chg_pct: -3.90,
+          constituent_count: 503,
+          ad_6m_drawdown_pct_of_range: -100.0,
+          ad_6m_range_position_pct: 0.0,
           dates: ["M-5","M-4","M-3","M-2","M-1","Now"],
           spy_norm: [100, 102.0, 100.5, 97.4, 93.8, 89.2],
-          ad_norm:  [100,  98.5,  94.2, 88.6, 83.1, 77.5]
+          ad_raw:   [  0,  -180,  -620, -1150, -1680, -2250]
         },
         credit_summary: {
           latest_oas: 4.85,
@@ -221,7 +230,7 @@
           oas_series: [3.25, 3.45, 3.78, 4.12, 4.48, 4.85]
         },
         indicators: [
-          { key: "ad_line", name: "市场累计腾落线 (A-D Line)", ticker: "S&P500 ADD", close: 77.5, unit: "指数化", pct_to_6m_high: -22.5, vol_ratio_20d: 1.75, chg_20d_pct: -12.4, desc: "全市场泥沙俱下，不足两成股票守住中期均线" },
+          { key: "ad_line", name: "市场累计腾落线 (A-D Line)", ticker: "S&P500 ADD", close: -2250, unit: "累计净涨家数 / 503 只", pct_to_6m_high: -100.0, range_position_pct: 0.0, vol_ratio_20d: 1.00, chg_20d_pct: -25.3, desc: "全市场泥沙俱下跌至 6 个月区间最低点，不足两成股票守住中期均线" },
           { key: "credit", name: "高收益债信用利差", ticker: "BAMLH0A0HYM2", close: 4.85, unit: "%", pct_to_6m_high: 0.0, vol_ratio_20d: 1.00, chg_20d_pct: 38.5, desc: "暴力冲破 4.5% 警戒红线！垃圾债违约担忧急剧升温" },
           { key: "housing", name: "美国住宅建筑商先导 ETF", ticker: "ITB", close: 88.2, unit: "$", pct_to_6m_high: -26.4, vol_ratio_20d: 1.62, chg_20d_pct: -14.8, desc: "放量破位下行，高利率实质性冻结地产开工" },
           { key: "retail", name: "标普零售消费等权重 ETF", ticker: "XRT", close: 64.5, unit: "$", pct_to_6m_high: -21.8, vol_ratio_20d: 1.48, chg_20d_pct: -13.2, desc: "可选消费显著萎缩，零售库存积压" },
@@ -240,6 +249,19 @@
         if (item.close <= 3.05) return { tag: "信贷宽松顺风", cls: "bg-emerald-50 text-emerald-700 border-emerald-300", isBullBreakout: true };
         if (item.close >= 4.20) return { tag: "利差破位走阔", cls: "bg-rose-50 text-rose-700 border-rose-300", isBullBreakout: false };
         return { tag: "温和走阔观察", cls: "bg-amber-50 text-amber-700 border-amber-300", isBullBreakout: false };
+      }
+      // 腾落线是可正可负的累计净涨家数，以“6个月高低区间占比”为标尺：0 = 正处区间高点，-100 = 已跌至区间低点
+      if (item.key === "ad_line") {
+        if (item.pct_to_6m_high >= -3) {
+          return { tag: "🚀 腾落线创6个月新高", cls: "bg-emerald-600 text-white border-emerald-600", isBullBreakout: true };
+        }
+        if (item.pct_to_6m_high >= -20) {
+          return { tag: "广度高位整理", cls: "bg-emerald-50 text-emerald-700 border-emerald-300", isBullBreakout: false };
+        }
+        if (item.pct_to_6m_high <= -60) {
+          return { tag: "广度全面塌方", cls: "bg-rose-50 text-rose-700 border-rose-300", isBullBreakout: false };
+        }
+        return { tag: "广度中位回落", cls: "bg-slate-100 text-slate-600 border-slate-300", isBullBreakout: false };
       }
       const nearOrAboveHigh = item.pct_to_6m_high >= -0.5;
       const highVol = item.vol_ratio_20d >= 1.30;
@@ -270,7 +292,8 @@
         if (item.key === "credit") return;
         const st = evaluateBreakout(item);
         if (st.isBullBreakout) { breakoutCount++; score += 6; }
-        else if (item.pct_to_6m_high < -12) { score -= 4; }
+        // 腾落线扣分阈值按区间占比衡量，其余标的仍按价格回撤百分比
+        else if (item.key === "ad_line" ? item.pct_to_6m_high < -50 : item.pct_to_6m_high < -12) { score -= 4; }
       });
       return { score: Math.round(Math.max(0, Math.min(100, score))), breakoutCount };
     }
@@ -363,7 +386,14 @@
         const volHighlight = item.vol_ratio_20d >= 1.30 ? "text-emerald-700 font-extrabold" : "text-slate-800 font-semibold";
         const distText = item.key === "credit"
           ? `距危险阈值(4.2%): ${(item.close - 4.20).toFixed(2)}%`
-          : `距6个月前高: ${item.pct_to_6m_high >= 0 ? '+' : ''}${item.pct_to_6m_high.toFixed(1)}%`;
+          : item.key === "ad_line"
+            ? `距6个月区间高点: ${item.pct_to_6m_high.toFixed(1)}% (高低区间占比)`
+            : `距6个月前高: ${item.pct_to_6m_high >= 0 ? '+' : ''}${item.pct_to_6m_high.toFixed(1)}%`;
+        // 腾落线没有成交量概念，右栏改为展示其在 6 个月高低区间中的分位
+        const metaText = item.key === "ad_line"
+          ? `区间分位: <strong class="${item.range_position_pct >= 80 ? 'text-emerald-700 font-extrabold' : 'text-slate-800 font-semibold'}">${item.range_position_pct.toFixed(0)}%</strong>`
+          : `20日量比: <strong class="${volHighlight}">${item.vol_ratio_20d.toFixed(2)}x</strong>`;
+        const chgSuffix = item.key === "ad_line" ? " 区间占比" : "";
 
         const card = document.createElement("div");
         card.className = "rounded-xl border border-slate-200 p-4 bg-slate-50/50 flex flex-col justify-between gap-2.5";
@@ -382,14 +412,14 @@
                 <span class="text-xs text-slate-500 ml-1">${item.unit}</span>
               </div>
               <div class="text-xs ${item.chg_20d_pct >= 0 ? 'text-emerald-600' : 'text-rose-600'} font-semibold">
-                20日: ${item.chg_20d_pct >= 0 ? '+' : ''}${item.chg_20d_pct.toFixed(1)}%
+                20日: ${item.chg_20d_pct >= 0 ? '+' : ''}${item.chg_20d_pct.toFixed(1)}%${chgSuffix}
               </div>
             </div>
           </div>
           <div class="pt-2.5 border-t border-slate-200/80 space-y-1.5 text-xs">
             <div class="flex justify-between text-slate-600">
               <span>${distText}</span>
-              <span>20日量比: <strong class="${volHighlight}">${item.vol_ratio_20d.toFixed(2)}x</strong></span>
+              <span>${metaText}</span>
             </div>
             <p class="text-[11px] text-slate-500 leading-snug">${item.desc}</p>
           </div>
@@ -409,8 +439,9 @@
           labels: data.breadth_summary.dates,
           datasets: [
             {
-              label: "标普500 (SPY 归一化=100)",
+              label: "标普500 (SPY 归一化=100，左轴)",
               data: data.breadth_summary.spy_norm,
+              yAxisID: "ySpy",
               borderColor: "#0f172a",
               backgroundColor: "rgba(15,23,42,0.06)",
               borderWidth: 2.5,
@@ -418,8 +449,9 @@
               pointRadius: 2
             },
             {
-              label: "累计腾落线 (A-D Line 归一化=100)",
-              data: data.breadth_summary.ad_norm,
+              label: "累计腾落线 (A-D Line 累计净涨家数，右轴)",
+              data: data.breadth_summary.ad_raw,
+              yAxisID: "yAd",
               borderColor: "#2563eb",
               borderDash: [5, 4],
               borderWidth: 2.5,
@@ -433,7 +465,22 @@
           maintainAspectRatio: false,
           interaction: { mode: "index", intersect: false },
           plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } },
-          scales: { y: { grid: { color: "#f1f5f9" } }, x: { grid: { display: false } } }
+          scales: {
+            // SPY 与腾落线单位不同（价格指数 vs 累计净涨家数），各自独立成轴，避免强行压到同一基准线上失真
+            ySpy: {
+              position: "left",
+              grid: { color: "#f1f5f9" },
+              ticks: { color: "#0f172a", font: { size: 10 } },
+              title: { display: true, text: "SPY 归一化", color: "#0f172a", font: { size: 10 } }
+            },
+            yAd: {
+              position: "right",
+              grid: { drawOnChartArea: false },
+              ticks: { color: "#2563eb", font: { size: 10 } },
+              title: { display: true, text: "A-D 累计净涨家数", color: "#2563eb", font: { size: 10 } }
+            },
+            x: { grid: { display: false } }
+          }
         }
       });
 

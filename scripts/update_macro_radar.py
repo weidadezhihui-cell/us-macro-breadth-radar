@@ -13,7 +13,7 @@ import json
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, NamedTuple
 
 import pandas as pd
 import requests
@@ -49,6 +49,34 @@ FALLBACK_SP100_BASKET = [
 ]
 
 
+class BreadthResult(NamedTuple):
+    ad_cum: pd.Series
+    pct_above_50d: float
+    rsp_spy_ratio: pd.Series
+    spy_close: pd.Series
+    constituent_count: int
+
+
+def range_drawdown_pct(series: pd.Series) -> float:
+    """以区间高低差为分母衡量当前值距区间高点的回撤：0 = 正处区间高点，-100 = 已跌至区间低点。
+
+    累计腾落线是围绕零轴摆动的净涨家数累加值，可以为负，因此不存在有意义的“百分比涨跌幅”；
+    改用高低区间占比作为标尺，才能让回撤幅度在不同时间段之间可比。
+    """
+    span = float(series.max()) - float(series.min())
+    if span <= 0:
+        return 0.0
+    return (float(series.iloc[-1]) - float(series.max())) / span * 100.0
+
+
+def range_position_pct(series: pd.Series) -> float:
+    """当前值在区间高低差中的分位：100 = 区间高点，0 = 区间低点"""
+    span = float(series.max()) - float(series.min())
+    if span <= 0:
+        return 100.0
+    return (float(series.iloc[-1]) - float(series.min())) / span * 100.0
+
+
 def to_naive_daily_index(index: pd.Index) -> pd.DatetimeIndex:
     """统一日期索引为无时区的自然日（yfinance 不同版本返回的索引时区属性不一致）"""
     idx = pd.to_datetime(index)
@@ -76,7 +104,7 @@ def get_sp500_tickers() -> List[str]:
     return FALLBACK_SP100_BASKET
 
 
-def compute_ad_line_and_breadth() -> Tuple[pd.Series, float, pd.Series, pd.Series]:
+def compute_ad_line_and_breadth() -> BreadthResult:
     """批量下载成分股近 8 个月收盘价，计算累计腾落线 (A-D Line) 与站上 50 日均线比例"""
     tickers = get_sp500_tickers()
     raw = yf.download(tickers + ["SPY", "RSP"], period="8mo", auto_adjust=True, progress=False, threads=True)
@@ -101,7 +129,13 @@ def compute_ad_line_and_breadth() -> Tuple[pd.Series, float, pd.Series, pd.Serie
     above_50 = (comp_df.loc[comp_df.index[-1], valid_latest] > ma50.loc[ma50.index[-1], valid_latest]).mean() * 100.0
 
     rsp_spy_ratio = (rsp_close / spy_close).dropna()
-    return ad_cum, float(round(above_50, 1)), rsp_spy_ratio, spy_close
+    return BreadthResult(
+        ad_cum=ad_cum,
+        pct_above_50d=float(round(above_50, 1)),
+        rsp_spy_ratio=rsp_spy_ratio,
+        spy_close=spy_close,
+        constituent_count=len(comp_cols),
+    )
 
 
 def fetch_fred_hy_spread() -> pd.Series:
@@ -162,25 +196,33 @@ def analyze_single_etf(ticker: str, vol_proxy_ticker: str | None = None) -> Dict
 
 def main() -> None:
     logger.info("开始更新《美股宏观广度与顺周期先导雷达》...")
-    ad_cum, pct_above_50d, rsp_spy_ratio, spy_close = compute_ad_line_and_breadth()
+    breadth = compute_ad_line_and_breadth()
+    ad_cum, pct_above_50d = breadth.ad_cum, breadth.pct_above_50d
+    rsp_spy_ratio, spy_close = breadth.rsp_spy_ratio, breadth.spy_close
     oas_series = fetch_fred_hy_spread()
 
-    # 对齐过去约 6 个月 (126 个交易日) 用于前端双轴归一化绘图（起点统一设为 100）
+    # 对齐过去约 6 个月 (126 个交易日)：SPY 归一化至 100 便于读取涨跌幅，
+    # 腾落线保留“累计净涨家数”原始单位，由前端右侧独立 Y 轴绘制
     common_idx = spy_close.tail(126).index.intersection(ad_cum.index)
     spy_sub = spy_close.loc[common_idx]
     ad_sub = ad_cum.loc[common_idx]
 
     spy_norm = (spy_sub / float(spy_sub.iloc[0])) * 100.0
-    ad_shifted = ad_sub - float(ad_sub.min()) + 100.0
-    ad_norm = (ad_shifted / float(ad_shifted.iloc[0])) * 100.0
 
-    # 判定顶背离：SPY 距近 60 日高点不足 2.5%，但累计腾落线距近 60 日高点回落超过 3.5%
-    spy_dist_60d = (float(spy_norm.iloc[-1]) - float(spy_norm.tail(60).max())) / float(spy_norm.tail(60).max()) * 100.0
-    ad_dist_60d = (float(ad_norm.iloc[-1]) - float(ad_norm.tail(60).max())) / float(ad_norm.tail(60).max()) * 100.0
-    is_top_divergence = bool(spy_dist_60d >= -2.5 and ad_dist_60d <= -3.5)
+    # 腾落线统一以“6个月高低区间占比”为标尺（0 = 区间高点，-100 = 区间低点）
+    ad_6m_drawdown = range_drawdown_pct(ad_sub)
+    ad_6m_position = range_position_pct(ad_sub)
+    ad_6m_span = float(ad_sub.max()) - float(ad_sub.min())
 
-    ad_pct_to_6m_high = ((float(ad_norm.iloc[-1]) - float(ad_norm.iloc[:-1].max())) / float(ad_norm.iloc[:-1].max())) * 100.0
-    ad_chg_20d = ((float(ad_norm.iloc[-1]) - float(ad_norm.iloc[-21])) / float(ad_norm.iloc[-21])) * 100.0
+    # 判定顶背离：SPY 距近 60 日高点不足 2.5%，而腾落线已从其 60 日高点回落超过该区间高低差的 25%
+    spy_60d_high = float(spy_sub.tail(60).max())
+    spy_dist_60d = (float(spy_sub.iloc[-1]) - spy_60d_high) / spy_60d_high * 100.0
+    ad_dist_60d = range_drawdown_pct(ad_sub.tail(60))
+    is_top_divergence = bool(spy_dist_60d >= -2.5 and ad_dist_60d <= -25.0)
+
+    # 20 日变动同样以区间高低差为分母，避免对可正可负的累计值计算无意义的百分比
+    ad_20d_ago = float(ad_sub.iloc[-21]) if len(ad_sub) >= 21 else float(ad_sub.iloc[0])
+    ad_chg_20d = ((float(ad_sub.iloc[-1]) - ad_20d_ago) / ad_6m_span * 100.0) if ad_6m_span > 0 else 0.0
 
     rsp_20d_chg = ((float(rsp_spy_ratio.iloc[-1]) - float(rsp_spy_ratio.iloc[-21])) / float(rsp_spy_ratio.iloc[-21])) * 100.0
 
@@ -217,9 +259,12 @@ def main() -> None:
             "is_top_divergence": is_top_divergence,
             "pct_above_50d": pct_above_50d,
             "rsp_spy_20d_chg_pct": round(rsp_20d_chg, 2),
+            "constituent_count": breadth.constituent_count,
+            "ad_6m_drawdown_pct_of_range": round(ad_6m_drawdown, 1),
+            "ad_6m_range_position_pct": round(ad_6m_position, 1),
             "dates": [d.strftime("%m-%d") for d in sampled_idx],
             "spy_norm": [round(float(spy_norm.loc[d]), 2) for d in sampled_idx],
-            "ad_norm": [round(float(ad_norm.loc[d]), 2) for d in sampled_idx],
+            "ad_raw": [int(round(float(ad_sub.loc[d]))) for d in sampled_idx],
         },
         "credit_summary": {
             "latest_oas": latest_oas,
@@ -232,12 +277,13 @@ def main() -> None:
                 "key": "ad_line",
                 "name": "市场累计腾落线 (A-D Line)",
                 "ticker": "S&P500 ADD",
-                "close": round(float(ad_norm.iloc[-1]), 1),
-                "unit": "归一化",
-                "pct_to_6m_high": round(ad_pct_to_6m_high, 2),
+                "close": int(round(float(ad_sub.iloc[-1]))),
+                "unit": f"累计净涨家数 / {breadth.constituent_count} 只",
+                "pct_to_6m_high": round(ad_6m_drawdown, 1),
+                "range_position_pct": round(ad_6m_position, 1),
                 "vol_ratio_20d": 1.00,
-                "chg_20d_pct": round(ad_chg_20d, 2),
-                "desc": "警告：指数高位而腾落线滞后顶背离" if is_top_divergence else f"当前 {pct_above_50d}% 标普成份股站上50日均线",
+                "chg_20d_pct": round(ad_chg_20d, 1),
+                "desc": "警告：指数高位而腾落线滞后顶背离" if is_top_divergence else f"当前 {pct_above_50d}% 标普成份股站上50日均线，腾落线处 6 个月区间 {ad_6m_position:.0f}% 分位",
             },
             {
                 "key": "credit",
