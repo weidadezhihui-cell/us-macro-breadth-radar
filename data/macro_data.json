@@ -1,13 +1,14 @@
 {
   "date": "2026-12-11（美股盘后自动同步）",
-  "updated_at_utc": "2026-12-12T11:53:55Z",
+  "updated_at_utc": "2026-12-14T04:12:49Z",
   "breadth_summary": {
     "is_top_divergence": false,
-    "pct_above_50d": 41.7,
+    "pct_above_50d": 41.8,
+    "spy_20d_chg_pct": -6.85,
     "rsp_spy_20d_chg_pct": 3.06,
     "constituent_count": 503,
-    "ad_6m_drawdown_pct_of_range": -58.4,
-    "ad_6m_range_position_pct": 41.6,
+    "ad_6m_drawdown_pct_of_range": -58.1,
+    "ad_6m_range_position_pct": 41.9,
     "dates": [
       "06-15",
       "06-25",
@@ -52,29 +53,31 @@
     ],
     "ad_raw": [
       409,
-      458,
-      803,
-      989,
-      853,
-      1136,
-      1369,
-      1159,
-      859,
-      106,
-      -400,
-      -453,
-      -46,
-      363,
-      759,
-      781,
-      -13,
-      809,
-      115
+      457,
+      805,
+      990,
+      855,
+      1139,
+      1373,
+      1164,
+      870,
+      116,
+      -393,
+      -441,
+      -31,
+      377,
+      768,
+      791,
+      0,
+      821,
+      129
     ]
   },
   "credit_summary": {
     "latest_oas": 4.07,
     "chg_20d_bps": 112,
+    "credit_source": "HYG/IEF代理估算",
+    "credit_as_of_date": "2026-12-11",
     "dates": [
       "06-15",
       "06-25",
@@ -123,13 +126,13 @@
       "key": "ad_line",
       "name": "市场累计腾落线 (A-D Line)",
       "ticker": "S&P500 ADD",
-      "close": 115,
+      "close": 129,
       "unit": "累计净涨家数 / 503 只",
-      "pct_to_6m_high": -58.4,
-      "range_position_pct": 41.6,
+      "pct_to_6m_high": -58.1,
+      "range_position_pct": 41.9,
       "vol_ratio_20d": 1.0,
-      "chg_20d_pct": -31.0,
-      "desc": "当前 41.7% 标普成份股站上50日均线，腾落线处 6 个月区间 42% 分位"
+      "chg_20d_pct": -30.9,
+      "desc": "当前 41.8% 标普成份股站上50日均线，腾落线处 6 个月区间 42% 分位"
     },
     {
       "key": "credit",
@@ -140,7 +143,9 @@
       "pct_to_6m_high": 0.0,
       "vol_ratio_20d": 1.0,
       "chg_20d_pct": 38.0,
-      "desc": "近20日变动 +112 bps（<3.0%宽松安全，>4.2%紧缩破位）"
+      "credit_source": "HYG/IEF代理估算",
+      "credit_as_of_date": "2026-12-11",
+      "desc": "近20日变动 +112 bps（<3.0%宽松安全，>4.2%紧缩破位）· 数据源 HYG/IEF代理估算，截至 2026-12-11"
     },
     {
       "key": "housing",
@@ -179,10 +184,10 @@
       "key": "copper",
       "name": "铜博士期货主力 / 铜ETF",
       "ticker": "HG=F / CPER",
-      "close": 5.39,
-      "pct_to_6m_high": -20.79,
+      "close": 5.44,
+      "pct_to_6m_high": -20.1,
       "vol_ratio_20d": 0.62,
-      "chg_20d_pct": -12.83,
+      "chg_20d_pct": -10.58,
       "unit": "$/lb",
       "desc": "全球工业开工与电网建设温度计（量比锚定 CPER 真实成交）"
     }
