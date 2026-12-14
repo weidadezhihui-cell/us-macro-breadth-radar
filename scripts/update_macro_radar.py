@@ -11,9 +11,11 @@ from __future__ import annotations
 import io
 import json
 import logging
+import re
+import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, NamedTuple
+from typing import Dict, List, NamedTuple, Optional
 
 import pandas as pd
 import requests
@@ -33,6 +35,13 @@ HEADERS = {
 }
 
 FRED_HY_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=BAMLH0A0HYM2"
+FRED_HY_TXT_URL = "https://fred.stlouisfed.org/data/BAMLH0A0HYM2.txt"
+FRED_TIMEOUT_SEC = 30
+FRED_MAX_ATTEMPTS = 3
+
+# 数据源标识会写入 macro_data.json 并由前端显著展示，确保代理估算值永远不会被误认为官方真实利差
+CREDIT_SOURCE_OFFICIAL = "FRED官方"
+CREDIT_SOURCE_PROXY = "HYG/IEF代理估算"
 
 # 若维基百科成分股表限流时，启用覆盖标普 11 大行业的 100 只核心代表股计算腾落线
 FALLBACK_SP100_BASKET = [
@@ -138,24 +147,94 @@ def compute_ad_line_and_breadth() -> BreadthResult:
     )
 
 
-def fetch_fred_hy_spread() -> pd.Series:
-    """免 Key 直连圣路易斯联储官方 CSV 拉取高收益企业债信用利差 (BAMLH0A0HYM2)"""
+def _fetch_text_with_retries(url: str) -> Optional[str]:
+    """带浏览器 UA、30 秒超时与指数退避重试的 GET；三次全失败才返回 None"""
+    for attempt in range(1, FRED_MAX_ATTEMPTS + 1):
+        try:
+            resp = requests.get(url, headers=HEADERS, timeout=FRED_TIMEOUT_SEC)
+            resp.raise_for_status()
+            return resp.text
+        except Exception as exc:
+            logger.warning("请求 %s 第 %d/%d 次失败: %s", url, attempt, FRED_MAX_ATTEMPTS, exc)
+            if attempt < FRED_MAX_ATTEMPTS:
+                time.sleep(2 ** (attempt - 1) * 2)  # 退避 2s / 4s
+    return None
+
+
+def _parse_fred_csv(text: str) -> Optional[pd.Series]:
+    """解析 fredgraph.csv（首列日期 + 次列数值；被反爬拦截时常返回 HTML，列数不足即判定无效）"""
     try:
-        resp = requests.get(FRED_HY_CSV_URL, headers=HEADERS, timeout=12)
-        resp.raise_for_status()
-        df = pd.read_csv(io.StringIO(resp.text))
-        df.columns = ["DATE", "VALUE"]
-        df["DATE"] = pd.to_datetime(df["DATE"], errors="coerce")
-        df["VALUE"] = pd.to_numeric(df["VALUE"], errors="coerce")
-        df = df.dropna().sort_values("DATE")
-        return pd.Series(df["VALUE"].values, index=df["DATE"].dt.normalize()).tail(160)
-    except Exception as exc:
-        logger.warning("FRED 官方 CSV 请求受限，启用 HYG/IEF 信用风险代理估算: %s", exc)
-        proxy = yf.download(["HYG", "IEF"], period="8mo", auto_adjust=True, progress=False)["Close"]
-        ratio = (proxy["IEF"] / proxy["HYG"]).dropna()
-        norm_oas = 3.30 + (ratio - ratio.mean()) / max(ratio.std(), 1e-6) * 0.45
-        norm_oas.index = to_naive_daily_index(norm_oas.index)
-        return norm_oas.round(2)
+        df = pd.read_csv(io.StringIO(text))
+    except Exception:
+        return None
+    if df.shape[1] < 2:
+        return None
+    df = df.iloc[:, :2]
+    df.columns = ["DATE", "VALUE"]
+    df["DATE"] = pd.to_datetime(df["DATE"], errors="coerce")
+    df["VALUE"] = pd.to_numeric(df["VALUE"], errors="coerce")
+    df = df.dropna().sort_values("DATE")
+    if df.empty:
+        return None
+    return pd.Series(df["VALUE"].values, index=df["DATE"].dt.normalize())
+
+
+def _parse_fred_txt(text: str) -> Optional[pd.Series]:
+    """解析官方 data/BAMLH0A0HYM2.txt 的「日期 空格 数值」定宽表（节假日以 "." 占位，直接跳过）"""
+    rows = []
+    for line in text.splitlines():
+        matched = re.match(r"^\s*(\d{4}-\d{2}-\d{2})\s+(\S+)\s*$", line)
+        if not matched:
+            continue
+        try:
+            rows.append((pd.Timestamp(matched.group(1)), float(matched.group(2))))
+        except ValueError:
+            continue
+    if not rows:
+        return None
+    series = pd.Series(dict(rows)).sort_index()
+    series.index = series.index.normalize()
+    return series
+
+
+class CreditSpreadResult(NamedTuple):
+    series: pd.Series
+    source: str
+    as_of_date: str
+
+
+def fetch_fred_hy_spread() -> CreditSpreadResult:
+    """依次尝试两个 FRED 官方免 Key 源拉取 BAMLH0A0HYM2，全部失败才降级为 HYG/IEF 代理估算"""
+    official_sources = (
+        ("fredgraph.csv", FRED_HY_CSV_URL, _parse_fred_csv),
+        ("data/BAMLH0A0HYM2.txt", FRED_HY_TXT_URL, _parse_fred_txt),
+    )
+    for label, url, parser in official_sources:
+        text = _fetch_text_with_retries(url)
+        if text is None:
+            continue
+        series = parser(text)
+        if series is None or len(series) < 30:
+            logger.warning("FRED 官方源 %s 返回内容无法解析为有效利差序列（疑似反爬页面）", label)
+            continue
+        logger.info("成功从 FRED 官方源 %s 获取 %d 条 BAMLH0A0HYM2 观测值", label, len(series))
+        return CreditSpreadResult(
+            series=series.tail(160),
+            source=CREDIT_SOURCE_OFFICIAL,
+            as_of_date=series.index[-1].strftime("%Y-%m-%d"),
+        )
+
+    logger.warning("两个 FRED 官方源均不可用，降级为 HYG/IEF 代理估算（非真实 OAS，仅供方向参考）")
+    proxy = yf.download(["HYG", "IEF"], period="8mo", auto_adjust=True, progress=False)["Close"]
+    ratio = (proxy["IEF"] / proxy["HYG"]).dropna()
+    norm_oas = 3.30 + (ratio - ratio.mean()) / max(ratio.std(), 1e-6) * 0.45
+    norm_oas.index = to_naive_daily_index(norm_oas.index)
+    norm_oas = norm_oas.round(2)
+    return CreditSpreadResult(
+        series=norm_oas,
+        source=CREDIT_SOURCE_PROXY,
+        as_of_date=norm_oas.index[-1].strftime("%Y-%m-%d"),
+    )
 
 
 def analyze_single_etf(ticker: str, vol_proxy_ticker: str | None = None) -> Dict[str, float]:
@@ -199,7 +278,8 @@ def main() -> None:
     breadth = compute_ad_line_and_breadth()
     ad_cum, pct_above_50d = breadth.ad_cum, breadth.pct_above_50d
     rsp_spy_ratio, spy_close = breadth.rsp_spy_ratio, breadth.spy_close
-    oas_series = fetch_fred_hy_spread()
+    credit = fetch_fred_hy_spread()
+    oas_series = credit.series
 
     # 对齐过去约 6 个月 (126 个交易日)：SPY 归一化至 100 便于读取涨跌幅，
     # 腾落线保留“累计净涨家数”原始单位，由前端右侧独立 Y 轴绘制
@@ -223,6 +303,10 @@ def main() -> None:
     # 20 日变动同样以区间高低差为分母，避免对可正可负的累计值计算无意义的百分比
     ad_20d_ago = float(ad_sub.iloc[-21]) if len(ad_sub) >= 21 else float(ad_sub.iloc[0])
     ad_chg_20d = ((float(ad_sub.iloc[-1]) - ad_20d_ago) / ad_6m_span * 100.0) if ad_6m_span > 0 else 0.0
+
+    # 指数自身的 20 日涨跌幅：供前端区分“无顶背离”究竟是广度健康，还是指数与广度同步走弱
+    spy_20d_ago = float(spy_sub.iloc[-21]) if len(spy_sub) >= 21 else float(spy_sub.iloc[0])
+    spy_20d_chg = ((float(spy_sub.iloc[-1]) - spy_20d_ago) / spy_20d_ago) * 100.0
 
     rsp_20d_chg = ((float(rsp_spy_ratio.iloc[-1]) - float(rsp_spy_ratio.iloc[-21])) / float(rsp_spy_ratio.iloc[-21])) * 100.0
 
@@ -258,6 +342,7 @@ def main() -> None:
         "breadth_summary": {
             "is_top_divergence": is_top_divergence,
             "pct_above_50d": pct_above_50d,
+            "spy_20d_chg_pct": round(spy_20d_chg, 2),
             "rsp_spy_20d_chg_pct": round(rsp_20d_chg, 2),
             "constituent_count": breadth.constituent_count,
             "ad_6m_drawdown_pct_of_range": round(ad_6m_drawdown, 1),
@@ -269,6 +354,8 @@ def main() -> None:
         "credit_summary": {
             "latest_oas": latest_oas,
             "chg_20d_bps": chg_20d_bps,
+            "credit_source": credit.source,
+            "credit_as_of_date": credit.as_of_date,
             "dates": [d.strftime("%m-%d") for d in oas_idx],
             "oas_series": [round(float(oas_tail.loc[d]), 2) for d in oas_idx],
         },
@@ -294,7 +381,9 @@ def main() -> None:
                 "pct_to_6m_high": 0.0,
                 "vol_ratio_20d": 1.00,
                 "chg_20d_pct": round(oas_chg_20d_pct, 1),
-                "desc": f"近20日变动 {chg_20d_bps:+d} bps（<3.0%宽松安全，>4.2%紧缩破位）",
+                "credit_source": credit.source,
+                "credit_as_of_date": credit.as_of_date,
+                "desc": f"近20日变动 {chg_20d_bps:+d} bps（<3.0%宽松安全，>4.2%紧缩破位）· 数据源 {credit.source}，截至 {credit.as_of_date}",
             },
             {
                 "key": "housing",
@@ -334,7 +423,10 @@ def main() -> None:
     OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     with OUTPUT_PATH.open("w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
-    logger.info("成功生成 %s | 交易日: %s | 信用利差: %.2f%%", OUTPUT_PATH, trading_date, latest_oas)
+    logger.info(
+        "成功生成 %s | 交易日: %s | 信用利差: %.2f%%（数据源 %s，截至 %s）",
+        OUTPUT_PATH, trading_date, latest_oas, credit.source, credit.as_of_date,
+    )
 
 
 if __name__ == "__main__":

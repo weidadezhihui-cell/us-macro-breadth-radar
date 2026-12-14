@@ -86,7 +86,8 @@
         <div class="flex items-start justify-between mb-3">
           <div>
             <h2 class="text-base font-bold text-slate-900">信贷市场心电图：美国高收益企业债信用利差 (OAS %)</h2>
-            <p class="text-xs text-slate-500 mt-0.5">FRED: BAMLH0A0HYM2 | &lt;3.0% 信贷宽松 · 3.0%~4.0% 警惕走阔 · &gt;4.5% 危机破位</p>
+            <p class="text-xs text-slate-500 mt-0.5"><span id="creditSourceLabel" class="font-semibold">FRED: BAMLH0A0HYM2</span> | &lt;3.0% 信贷宽松 · 3.0%~4.0% 警惕走阔 · &gt;4.5% 危机破位</p>
+            <div id="creditSourceBadge" class="mt-1.5 inline-block text-[11px] font-bold px-2 py-0.5 rounded border">--</div>
           </div>
           <span id="creditTag" class="text-xs font-bold px-2.5 py-1 rounded border">--</span>
         </div>
@@ -156,6 +157,7 @@
       breadth_summary: {
         is_top_divergence: true,
         pct_above_50d: 46.8,
+        spy_20d_chg_pct: 0.62,
         rsp_spy_20d_chg_pct: -1.35,
         constituent_count: 503,
         ad_6m_drawdown_pct_of_range: -46.9,
@@ -167,6 +169,8 @@
       credit_summary: {
         latest_oas: 3.42,
         chg_20d_bps: 28,
+        credit_source: "内置演示基准（非实时）",
+        credit_as_of_date: "2026-12-03",
         dates: ["07-01","07-15","08-01","08-14","09-01","09-18","10-05","10-22","11-06","11-20","12-03"],
         oas_series: [3.05, 2.98, 3.12, 3.04, 3.09, 3.18, 3.14, 3.22, 3.48, 3.39, 3.42]
       },
@@ -187,6 +191,7 @@
         breadth_summary: {
           is_top_divergence: false,
           pct_above_50d: 74.5,
+          spy_20d_chg_pct: 2.53,
           rsp_spy_20d_chg_pct: 2.85,
           constituent_count: 503,
           ad_6m_drawdown_pct_of_range: 0.0,
@@ -198,6 +203,8 @@
         credit_summary: {
           latest_oas: 2.86,
           chg_20d_bps: -34,
+          credit_source: "情景推演假设值",
+          credit_as_of_date: "情景推演",
           dates: ["M-5","M-4","M-3","M-2","M-1","Now"],
           oas_series: [3.42, 3.35, 3.20, 3.08, 2.95, 2.86]
         },
@@ -215,6 +222,7 @@
         breadth_summary: {
           is_top_divergence: true,
           pct_above_50d: 18.2,
+          spy_20d_chg_pct: -4.90,
           rsp_spy_20d_chg_pct: -3.90,
           constituent_count: 503,
           ad_6m_drawdown_pct_of_range: -100.0,
@@ -226,6 +234,8 @@
         credit_summary: {
           latest_oas: 4.85,
           chg_20d_bps: 135,
+          credit_source: "情景推演假设值",
+          credit_as_of_date: "情景推演",
           dates: ["M-5","M-4","M-3","M-2","M-1","Now"],
           oas_series: [3.25, 3.45, 3.78, 4.12, 4.48, 4.85]
         },
@@ -243,6 +253,17 @@
     let liveDataCache = FALLBACK_SNAPSHOT;
     let breadthChartInstance = null;
     let creditChartInstance = null;
+
+    // 优先使用后端显式写入的 SPY 20 日涨跌幅；旧版 macro_data.json 缺该字段时，
+    // 退化为用抽样归一化序列估算（抽样间隔约 7 个交易日，回看 3 个点 ≈ 20 个交易日）
+    function getSpy20dChgPct(breadth) {
+      if (typeof breadth.spy_20d_chg_pct === "number") return breadth.spy_20d_chg_pct;
+      const series = breadth.spy_norm;
+      if (!Array.isArray(series) || series.length < 2) return 0;
+      const last = series[series.length - 1];
+      const prev = series[Math.max(0, series.length - 4)];
+      return prev ? ((last - prev) / prev) * 100 : 0;
+    }
 
     function evaluateBreakout(item) {
       if (item.key === "credit") {
@@ -351,9 +372,15 @@
 
       // 更新顶部双图附属标签
       const divTag = document.getElementById("divergenceTag");
+      // “无顶背离”只说明指数与广度没有分叉，并不代表健康：若指数 20 日下跌且不足半数成份股站上 50 日均线，
+      // 那是指数与广度同步走弱，必须以黄色警示呈现，不能挂绿色“广度健康同频”
+      const isSyncWeak = getSpy20dChgPct(data.breadth_summary) < 0 && data.breadth_summary.pct_above_50d < 50;
       if (data.breadth_summary.is_top_divergence) {
         divTag.textContent = "⚠️ 顶背离预警";
         divTag.className = "text-xs font-bold px-2.5 py-1 rounded border bg-rose-50 text-rose-700 border-rose-300";
+      } else if (isSyncWeak) {
+        divTag.textContent = "⚠️ 同步走弱回落";
+        divTag.className = "text-xs font-bold px-2.5 py-1 rounded border bg-amber-50 text-amber-800 border-amber-300";
       } else {
         divTag.textContent = "✓ 广度健康同频";
         divTag.className = "text-xs font-bold px-2.5 py-1 rounded border bg-emerald-50 text-emerald-700 border-emerald-300";
@@ -378,6 +405,21 @@
       const bps = data.credit_summary.chg_20d_bps;
       document.getElementById("credit20dChg").textContent = `${bps >= 0 ? '+' : ''}${bps} bps`;
 
+      // 数据源透明化：只有明确标注为 FRED 官方才显示绿色，缺字段或代理估算一律按黄色警示处理，
+      // 避免 HYG/IEF 推算出来的估计值被误读成真实的 BAMLH0A0HYM2 利差
+      const creditSource = data.credit_summary.credit_source || "未标注数据源";
+      const creditAsOf = data.credit_summary.credit_as_of_date || "未知日期";
+      const isOfficialCredit = creditSource === "FRED官方";
+      const srcLabel = document.getElementById("creditSourceLabel");
+      const srcBadge = document.getElementById("creditSourceBadge");
+      srcLabel.textContent = isOfficialCredit ? "FRED: BAMLH0A0HYM2" : "代理估算 (非 FRED 官方口径)";
+      srcBadge.textContent = isOfficialCredit
+        ? `✓ 数据源：${creditSource} BAMLH0A0HYM2 · 截至 ${creditAsOf}`
+        : `⚠️ 数据源：${creditSource} · 截至 ${creditAsOf} · 为 HYG/IEF 推算的估计值，非真实 OAS，仅供方向参考`;
+      srcBadge.className = isOfficialCredit
+        ? "mt-1.5 inline-block text-[11px] font-bold px-2 py-0.5 rounded border bg-emerald-50 text-emerald-700 border-emerald-300"
+        : "mt-1.5 inline-block text-[11px] font-bold px-2 py-0.5 rounded border bg-amber-50 text-amber-800 border-amber-300";
+
       // 渲染六宫格卡片
       const grid = document.getElementById("indicatorGrid");
       grid.innerHTML = "";
@@ -394,6 +436,8 @@
           ? `区间分位: <strong class="${item.range_position_pct >= 80 ? 'text-emerald-700 font-extrabold' : 'text-slate-800 font-semibold'}">${item.range_position_pct.toFixed(0)}%</strong>`
           : `20日量比: <strong class="${volHighlight}">${item.vol_ratio_20d.toFixed(2)}x</strong>`;
         const chgSuffix = item.key === "ad_line" ? " 区间占比" : "";
+        // 信用利差走阔＝风险恶化，涨跌颜色语义与股票/商品相反，不能把 +38% 的走阔标成绿色
+        const chgIsFavourable = item.key === "credit" ? item.chg_20d_pct < 0 : item.chg_20d_pct >= 0;
 
         const card = document.createElement("div");
         card.className = "rounded-xl border border-slate-200 p-4 bg-slate-50/50 flex flex-col justify-between gap-2.5";
@@ -411,7 +455,7 @@
                 <span class="text-2xl font-black text-slate-900">${item.close}</span>
                 <span class="text-xs text-slate-500 ml-1">${item.unit}</span>
               </div>
-              <div class="text-xs ${item.chg_20d_pct >= 0 ? 'text-emerald-600' : 'text-rose-600'} font-semibold">
+              <div class="text-xs ${chgIsFavourable ? 'text-emerald-600' : 'text-rose-600'} font-semibold">
                 20日: ${item.chg_20d_pct >= 0 ? '+' : ''}${item.chg_20d_pct.toFixed(1)}%${chgSuffix}
               </div>
             </div>
