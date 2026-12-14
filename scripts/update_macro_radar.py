@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import os
 import re
 import time
 from datetime import datetime, timezone
@@ -34,10 +35,17 @@ HEADERS = {
     )
 }
 
+FRED_API_KEY = os.environ.get("FRED_API_KEY", "f1946064340aaab5cd2540cfa398d11e").strip()
+FRED_JSON_URL = (
+    "https://api.stlouisfed.org/fred/series/observations"
+    f"?series_id=BAMLH0A0HYM2&api_key={FRED_API_KEY}&file_type=json&sort_order=desc&limit=200"
+)
+FRED_JSON_TIMEOUT_SEC = 15
+FRED_JSON_MAX_ATTEMPTS = 2
 FRED_HY_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=BAMLH0A0HYM2"
 FRED_HY_TXT_URL = "https://fred.stlouisfed.org/data/BAMLH0A0HYM2.txt"
-FRED_TIMEOUT_SEC = 30
-FRED_MAX_ATTEMPTS = 3
+FRED_FALLBACK_TIMEOUT_SEC = 8
+FRED_FALLBACK_MAX_ATTEMPTS = 1
 
 # 数据源标识会写入 macro_data.json 并由前端显著展示，确保代理估算值永远不会被误认为官方真实利差
 CREDIT_SOURCE_OFFICIAL = "FRED官方"
@@ -147,18 +155,47 @@ def compute_ad_line_and_breadth() -> BreadthResult:
     )
 
 
-def _fetch_text_with_retries(url: str) -> Optional[str]:
-    """带浏览器 UA、30 秒超时与指数退避重试的 GET；三次全失败才返回 None"""
-    for attempt in range(1, FRED_MAX_ATTEMPTS + 1):
+def _redact_url(url: str) -> str:
+    """日志里抹掉 api_key，避免密钥出现在 GitHub Actions 输出中"""
+    return re.sub(r"(api_key=)[^&]+", r"\1***", url)
+
+
+def _fetch_text_with_retries(url: str, timeout: int, max_attempts: int) -> Optional[str]:
+    """带浏览器 UA 的 GET；全部尝试失败才返回 None"""
+    for attempt in range(1, max_attempts + 1):
         try:
-            resp = requests.get(url, headers=HEADERS, timeout=FRED_TIMEOUT_SEC)
+            resp = requests.get(url, headers=HEADERS, timeout=timeout)
             resp.raise_for_status()
             return resp.text
         except Exception as exc:
-            logger.warning("请求 %s 第 %d/%d 次失败: %s", url, attempt, FRED_MAX_ATTEMPTS, exc)
-            if attempt < FRED_MAX_ATTEMPTS:
-                time.sleep(2 ** (attempt - 1) * 2)  # 退避 2s / 4s
+            logger.warning(
+                "请求 %s 第 %d/%d 次失败: %s", _redact_url(url), attempt, max_attempts, exc
+            )
+            if attempt < max_attempts:
+                time.sleep(2 ** (attempt - 1) * 2)
     return None
+
+
+def _parse_fred_json(text: str) -> Optional[pd.Series]:
+    """解析 FRED observations JSON：跳过 "." 占位，按日期升序"""
+    try:
+        observations = json.loads(text)["observations"]
+    except (json.JSONDecodeError, KeyError, TypeError):
+        return None
+    rows = []
+    for obs in observations:
+        raw = str(obs.get("value", "")).strip()
+        if raw in ("", "."):
+            continue
+        try:
+            rows.append((pd.Timestamp(obs["date"]), float(raw)))
+        except (KeyError, TypeError, ValueError):
+            continue
+    if not rows:
+        return None
+    series = pd.Series(dict(rows)).sort_index()
+    series.index = series.index.normalize()
+    return series
 
 
 def _parse_fred_csv(text: str) -> Optional[pd.Series]:
@@ -203,14 +240,35 @@ class CreditSpreadResult(NamedTuple):
     as_of_date: str
 
 
+def _official_credit_result(series: pd.Series) -> CreditSpreadResult:
+    return CreditSpreadResult(
+        series=series.tail(160),
+        source=CREDIT_SOURCE_OFFICIAL,
+        as_of_date=series.index[-1].strftime("%Y-%m-%d"),
+    )
+
+
 def fetch_fred_hy_spread() -> CreditSpreadResult:
-    """依次尝试两个 FRED 官方免 Key 源拉取 BAMLH0A0HYM2，全部失败才降级为 HYG/IEF 代理估算"""
+    """优先 FRED JSON API，其次 CSV/TXT，全部失败才降级为 HYG/IEF 代理估算"""
+    if FRED_API_KEY:
+        text = _fetch_text_with_retries(
+            FRED_JSON_URL, timeout=FRED_JSON_TIMEOUT_SEC, max_attempts=FRED_JSON_MAX_ATTEMPTS
+        )
+        if text is not None:
+            series = _parse_fred_json(text)
+            if series is not None and len(series) >= 30:
+                logger.info("成功从 FRED JSON API 获取 %d 条 BAMLH0A0HYM2 观测值", len(series))
+                return _official_credit_result(series)
+            logger.warning("FRED JSON API 返回内容无法解析为有效利差序列")
+
     official_sources = (
         ("fredgraph.csv", FRED_HY_CSV_URL, _parse_fred_csv),
         ("data/BAMLH0A0HYM2.txt", FRED_HY_TXT_URL, _parse_fred_txt),
     )
     for label, url, parser in official_sources:
-        text = _fetch_text_with_retries(url)
+        text = _fetch_text_with_retries(
+            url, timeout=FRED_FALLBACK_TIMEOUT_SEC, max_attempts=FRED_FALLBACK_MAX_ATTEMPTS
+        )
         if text is None:
             continue
         series = parser(text)
@@ -218,13 +276,9 @@ def fetch_fred_hy_spread() -> CreditSpreadResult:
             logger.warning("FRED 官方源 %s 返回内容无法解析为有效利差序列（疑似反爬页面）", label)
             continue
         logger.info("成功从 FRED 官方源 %s 获取 %d 条 BAMLH0A0HYM2 观测值", label, len(series))
-        return CreditSpreadResult(
-            series=series.tail(160),
-            source=CREDIT_SOURCE_OFFICIAL,
-            as_of_date=series.index[-1].strftime("%Y-%m-%d"),
-        )
+        return _official_credit_result(series)
 
-    logger.warning("两个 FRED 官方源均不可用，降级为 HYG/IEF 代理估算（非真实 OAS，仅供方向参考）")
+    logger.warning("FRED JSON/CSV/TXT 均不可用，降级为 HYG/IEF 代理估算（非真实 OAS，仅供方向参考）")
     proxy = yf.download(["HYG", "IEF"], period="8mo", auto_adjust=True, progress=False)["Close"]
     ratio = (proxy["IEF"] / proxy["HYG"]).dropna()
     norm_oas = 3.30 + (ratio - ratio.mean()) / max(ratio.std(), 1e-6) * 0.45
